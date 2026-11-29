@@ -15,5 +15,11 @@ export default defineConfig({
     rehypePlugins: [rehypeKatex],
   },
   output: "static",
-  adapter: netlify(),
+  adapter: netlify({
+    devFeatures: {
+      environmentVariables: false,
+      images: true,
+      edgeFunctions: false,
+    },
+  }),
 });
