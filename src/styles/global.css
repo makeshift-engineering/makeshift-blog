@@ -1,12 +1,12 @@
 /*
- * Makeshift Engineering — Global Styles
+ * Makeshift Engineering: Global Styles
  * Base reset, typography, prose, and utilities.
  * Future: base parts extract into @makeshift/ui/base.css
  */
 
 @import "./design-tokens.css";
 
-/* ── Reset ── */
+/* Reset */
 *,
 *::before,
 *::after {
@@ -32,7 +32,7 @@ body {
   overflow-x: hidden;
 }
 
-/* ── Links ── */
+/* Links */
 a {
   color: var(--accent);
   text-decoration: none;
@@ -43,14 +43,14 @@ a:hover {
   color: var(--accent-hover);
 }
 
-/* ── Images ── */
+/* Images */
 img {
   max-width: 100%;
   height: auto;
   display: block;
 }
 
-/* ── Code (inline) ── */
+/* Code (inline) */
 code {
   font-family: var(--font-mono);
   font-size: 0.875em;
@@ -66,7 +66,7 @@ pre code {
   font-size: 0.85rem;
 }
 
-/* ── Code blocks ── */
+/* Code blocks */
 pre {
   font-family: var(--font-mono);
   background: var(--bg-1) !important;
@@ -78,7 +78,7 @@ pre {
   margin: 1.5rem 0;
 }
 
-/* ── Math (KaTeX) ── */
+/* Math (KaTeX) */
 .katex {
   color: var(--accent) !important;
   font-size: 1.05em;
@@ -114,13 +114,13 @@ pre {
   color: var(--accent) !important;
 }
 
-/* ── Selection ── */
+/* Selection */
 ::selection {
   background: var(--accent-glow);
   color: var(--fg-0);
 }
 
-/* ── Scrollbar ── */
+/* Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -139,7 +139,7 @@ pre {
   background: var(--fg-3);
 }
 
-/* ── Prose (blog content) ── */
+/* Prose (blog content) */
 .prose {
   max-width: var(--content-max);
   margin: 0 auto;
@@ -257,7 +257,7 @@ pre {
   margin: 1.5rem 0;
 }
 
-/* ── Utilities ── */
+/* Utilities */
 .container {
   max-width: var(--page-max);
   margin: 0 auto;
@@ -297,7 +297,7 @@ pre {
   background: var(--border);
 }
 
-/* ── Buttons ── */
+/* Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -346,7 +346,7 @@ pre {
   background: var(--bg-2);
 }
 
-/* ── Animations ── */
+/* Animations */
 @keyframes fadeInUp {
   from {
     opacity: 0;
@@ -371,7 +371,7 @@ pre {
   animation: fadeInUp var(--duration-slow) var(--ease-out) both;
 }
 
-/* ── Responsive ── */
+/* Responsive */
 @media (max-width: 768px) {
   .prose h1 {
     font-size: 1.75rem;

@@ -122,9 +122,7 @@ export default function InsertDiagram() {
             </g>
           ))}
 
-          {/* ========================================================= */}
-          {/* LANE 2 (UNTOUCHED)                                        */}
-          {/* ========================================================= */}
+          {/* Lane 2 (untouched) */}
           <line
             x1={X_PRED + CELL_W}
             y1={Y_L2 + CELL_H / 2}
@@ -145,9 +143,7 @@ export default function InsertDiagram() {
             L2 untouched (new tower is only height 2)
           </text>
 
-          {/* ========================================================= */}
-          {/* LANE 1 (STEP 1 & STEP 2)                                  */}
-          {/* ========================================================= */}
+          {/* Lane 1 (step 1 & step 2) */}
 
           {/* Old disconnected link (arched high in the space between L2 and L1) */}
           <path
@@ -214,9 +210,7 @@ export default function InsertDiagram() {
             ① n.next[1] = preds[1].next[1]
           </text>
 
-          {/* ========================================================= */}
-          {/* LANE 0 (BOTTOM LANE)                                      */}
-          {/* ========================================================= */}
+          {/* Lane 0 (bottom lane) */}
 
           {/* Step 2 arrow: 12 -> 22 */}
           <line
@@ -262,9 +256,7 @@ export default function InsertDiagram() {
             ① n.next[0] = preds[0].next[0]
           </text>
 
-          {/* ========================================================= */}
-          {/* TOWERS / NODES                                            */}
-          {/* ========================================================= */}
+          {/* Towers / nodes */}
 
           {/* Node 12 (Predecessor) */}
           <g>
@@ -427,9 +419,7 @@ export default function InsertDiagram() {
             </text>
           </g>
 
-          {/* ========================================================= */}
-          {/* LEGEND                                                    */}
-          {/* ========================================================= */}
+          {/* Legend */}
           <g transform={`translate(100, ${H - 12})`}>
             <circle cx={0} cy={-4} r={4.5} fill="var(--teal)" />
             <text

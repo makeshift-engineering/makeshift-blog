@@ -114,10 +114,10 @@ const navLinks = [
       if (Math.abs(delta) < threshold) return;
 
       if (delta > 0 && currentScrollY > 100) {
-        // Scrolling down — hide
+        // Scrolling down, hide
         navbar?.classList.add("navbar--hidden");
       } else {
-        // Scrolling up — show
+        // Scrolling up, show
         navbar?.classList.remove("navbar--hidden");
       }
 

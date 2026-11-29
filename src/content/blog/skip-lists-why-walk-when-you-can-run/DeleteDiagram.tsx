@@ -112,9 +112,7 @@ export default function DeleteDiagram() {
             </g>
           ))}
 
-          {/* ========================================================= */}
-          {/* LANE 2: EMPTY LANE CEILING CHECK                          */}
-          {/* ========================================================= */}
+          {/* Lane 2: empty lane ceiling check */}
           <path
             d={`M ${X_PRED + CELL_W} ${Y_L2 + 4} Q ${(X_PRED + X_NEXT) / 2 + 25} ${Y_L2 - 34} ${X_NEXT} ${Y_L2 + 4}`}
             fill="none"
@@ -134,9 +132,7 @@ export default function DeleteDiagram() {
             preds[2].next[2] = target.next[2] (if now empty, s.level drops)
           </text>
 
-          {/* ========================================================= */}
-          {/* LANE 1: BYPASS LINK                                       */}
-          {/* ========================================================= */}
+          {/* Lane 1: bypass link */}
           {/* New bypass arrow curving safely above L1 */}
           <path
             d={`M ${X_PRED + CELL_W} ${Y_L1 + 4} Q ${(X_PRED + X_NEXT) / 2 + 25} ${Y_L1 - 34} ${X_NEXT} ${Y_L1 + 4}`}
@@ -201,9 +197,7 @@ export default function DeleteDiagram() {
             ✕ severed
           </text>
 
-          {/* ========================================================= */}
-          {/* LANE 0: BYPASS LINK                                       */}
-          {/* ========================================================= */}
+          {/* Lane 0: bypass link */}
           {/* New bypass arrow curving safely above L0 */}
           <path
             d={`M ${X_PRED + CELL_W} ${Y_L0 + 4} Q ${(X_PRED + X_NEXT) / 2 + 25} ${Y_L0 - 34} ${X_NEXT} ${Y_L0 + 4}`}
@@ -268,9 +262,7 @@ export default function DeleteDiagram() {
             ✕ severed
           </text>
 
-          {/* ========================================================= */}
-          {/* TOWERS / NODES                                            */}
-          {/* ========================================================= */}
+          {/* Towers / nodes */}
 
           {/* Node 31 (Predecessor) */}
           <g>
@@ -422,9 +414,7 @@ export default function DeleteDiagram() {
             </text>
           </g>
 
-          {/* ========================================================= */}
-          {/* LEGEND                                                    */}
-          {/* ========================================================= */}
+          {/* Legend */}
           <g transform={`translate(70, ${H - 12})`}>
             <circle cx={0} cy={-4} r={4.5} fill="var(--accent)" />
             <text

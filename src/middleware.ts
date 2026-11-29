@@ -29,7 +29,7 @@ function deletionHeaders(): HeadersInit {
   ];
 }
 
-/** 403 — confirmed invalid credentials or non-membership. */
+/** 403: confirmed invalid credentials or non-membership. */
 function createDenyResponse() {
   return new Response(
     "Access denied. Only members of the makeshift-engineering organization can use the editor.",
@@ -37,7 +37,7 @@ function createDenyResponse() {
   );
 }
 
-/** 503 — GitHub unavailable; token is still valid, try again later. */
+/** 503: GitHub unavailable; token is still valid, try again later. */
 function createUnavailableResponse() {
   return new Response(
     "Unable to verify organization membership. GitHub may be unavailable — please try again shortly.",
@@ -104,7 +104,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   const token = cookies.get("keystatic-gh-access-token")?.value;
 
-  // No token yet — let Keystatic handle the redirect to GitHub login
+  // No token yet, let Keystatic handle the redirect to GitHub login
   if (!token) {
     return next();
   }
@@ -123,14 +123,14 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
     if (!userRes.ok) {
       if (isInvalidCredentials(userRes.status)) {
-        // Token is genuinely expired or revoked — delete and deny
+        // Token is genuinely expired or revoked, delete and deny
         return createDenyResponse();
       }
       if (isTransientFailure(userRes.status)) {
-        // Rate-limited or GitHub is down — keep the token, retry later
+        // Rate-limited or GitHub is down, keep the token, retry later
         return createUnavailableResponse();
       }
-      // Unknown error — deny and clear tokens
+      // Unknown error, deny and clear tokens
       return createDenyResponse();
     }
 
@@ -140,7 +140,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     };
 
     // 2. Is this user a member of the allowed org?
-    //    Using GET /user/orgs — lists all orgs the authenticated user
+    //    Using GET /user/orgs, which lists all orgs the authenticated user
     //    belongs to.  Works with any valid token (no special scopes or
     //    GitHub App permissions required).  We check whether the
     //    allowed org appears in the returned list.
@@ -164,7 +164,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
       );
 
       if (isMember) {
-        // Confirmed org member — store user info for author fields.
+        // Confirmed org member, store user info for author fields.
         // These are non-httpOnly so Keystatic's client JS can read them.
         cookies.set("ks-gh-login", user.login, {
           path: "/",
@@ -186,14 +186,14 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
 
     if (isTransientFailure(orgsRes.status)) {
-      // Rate-limited or GitHub is down — keep the token, retry later
+      // Rate-limited or GitHub is down, keep the token, retry later
       return createUnavailableResponse();
     }
 
-    // Any other error — deny and clear tokens
+    // Any other error, deny and clear tokens
     return createDenyResponse();
   } catch {
-    // Network error or timeout — GitHub is unreachable.
+    // Network error or timeout, GitHub is unreachable.
     // Preserve the token; return 503 so the editor can retry.
     return createUnavailableResponse();
   }
