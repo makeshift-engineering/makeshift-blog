@@ -439,6 +439,8 @@ function Lab() {
       </div>
 
       <div
+        role="status"
+        aria-live="polite"
         style={{
           minHeight: "3.4rem",
           padding: "0.7rem 0.9rem",

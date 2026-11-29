@@ -53,6 +53,50 @@ function skipSearch(list: ReturnType<typeof build>, target: number) {
   return compares + 1; // final equality check on the bottom lane
 }
 
+function Bar({
+  label,
+  value,
+  color,
+  n,
+}: {
+  label: string;
+  value: number;
+  color: string;
+  n: number;
+}) {
+  const pct = (v: number) => `${Math.max(0.6, (v / n) * 100)}%`;
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          fontFamily: "var(--font-mono)",
+          fontSize: "0.6875rem",
+          color: "var(--fg-2)",
+          marginBottom: 3,
+        }}
+      >
+        <span>{label}</span>
+        <span>
+          {value ? `${Math.round(value * 10) / 10} comparisons` : "—"}
+        </span>
+      </div>
+      <div style={{ height: 12, borderRadius: 3, background: "var(--bg-3)" }}>
+        <div
+          style={{
+            width: value ? pct(value) : 0,
+            height: "100%",
+            borderRadius: 3,
+            background: color,
+            transition: "width 350ms var(--ease-out)",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 function Race() {
   const [n, setN] = useState(128);
   const [seedBump, setSeedBump] = useState(0);
@@ -93,46 +137,6 @@ function Race() {
 
   const avgLL = totals.runs ? totals.ll / totals.runs : 0;
   const avgSL = totals.runs ? totals.sl / totals.runs : 0;
-  const pct = (v: number) => `${Math.max(0.6, (v / n) * 100)}%`;
-
-  const Bar = ({
-    label,
-    value,
-    color,
-  }: {
-    label: string;
-    value: number;
-    color: string;
-  }) => (
-    <div style={{ marginBottom: 10 }}>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          fontFamily: "var(--font-mono)",
-          fontSize: "0.6875rem",
-          color: "var(--fg-2)",
-          marginBottom: 3,
-        }}
-      >
-        <span>{label}</span>
-        <span>
-          {value ? `${Math.round(value * 10) / 10} comparisons` : "—"}
-        </span>
-      </div>
-      <div style={{ height: 12, borderRadius: 3, background: "var(--bg-3)" }}>
-        <div
-          style={{
-            width: value ? pct(value) : 0,
-            height: "100%",
-            borderRadius: 3,
-            background: color,
-            transition: "width 350ms var(--ease-out)",
-          }}
-        />
-      </div>
-    </div>
-  );
 
   return (
     <div style={{ fontFamily: "var(--font-body)" }}>
@@ -207,11 +211,13 @@ function Race() {
         label="plain linked list (last)"
         value={last?.ll ?? 0}
         color="#e5736d"
+        n={n}
       />
       <Bar
         label="skip list (last)"
         value={last?.sl ?? 0}
         color="var(--accent)"
+        n={n}
       />
 
       {totals.runs > 0 && (

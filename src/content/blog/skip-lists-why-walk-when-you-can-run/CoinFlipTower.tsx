@@ -245,7 +245,7 @@ function Demo() {
               >
                 <div
                   style={{
-                    width: `${actual * 2}%`,
+                    width: `${Math.min(100, actual * 2)}%`,
                     height: "100%",
                     background: "var(--accent)",
                     borderRadius: 3,
