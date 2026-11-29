@@ -164,29 +164,79 @@ Even when a Bloom filter occasionally lies and triggers **1 unnecessary scan**, 
 
 ## The math behind the false positive rate
 
-If you want to size a Bloom filter for a real workload instead of guessing, the math is surprisingly clean.
+If you want to size a Bloom filter for a real workload instead of guessing, the math is surprisingly clean. Let $m$ be the number of bits in the array, $k$ the number of hash functions, and $n$ the number of inserted elements.
 
-1. **Probability a single bit is still `0`:**  
-   Assuming uniform hashes over $m$ bits, one hash write misses a specific bit with probability $1 - \frac{1}{m}$. After inserting $n$ items with $k$ hashes each ($kn$ total bit writes), the probability that a specific bit is still `0` is:
+### Part 1: Deriving the false positive probability
 
-   $$p_0 = \left(1 - \frac{1}{m}\right)^{kn} \approx e^{-kn/m}$$
+1. **Probability one hash write misses a specific bit:**  
+   Assuming uniform hashing across all $m$ slots, a single hash function picks a specific bit with probability $\frac{1}{m}$, so the probability it does **not** set that bit to `1` is:
 
-2. **Probability of a false positive:**  
-   An absent item triggers a false positive when all $k$ of its probed positions happen to be `1` (probability $1 - p_0$ each):
+   $$1 - \frac{1}{m}$$
 
-   $$P(\text{false positive}) \approx \left(1 - e^{-kn/m}\right)^k$$
+2. **Probability a bit is still `0` after all insertions:**  
+   Each of the $n$ elements runs through $k$ hash functions, giving $kn$ independent bit writes in total. The probability that a specific bit is still `0` after inserting all $n$ elements is:
 
-3. **Optimal number of hash functions ($k^*$):**  
-   Minimizing that expression with respect to $k$ balances collision resistance against array saturation. Taking the derivative and setting it to zero yields:
+   $$\left(1 - \frac{1}{m}\right)^{kn}$$
 
-   $$k^* = \frac{m}{n} \ln 2 \approx 0.693 \cdot \frac{m}{n}$$
+3. **Probability a bit is `1`:**  
+   Conversely, the probability that a specific bit has been flipped to `1` at least once is the complement:
 
-   At $k = k^*$, exactly half the bits in the array are `1` ($p_0 = 0.5$)—maximum information per bit.
+   $$1 - \left(1 - \frac{1}{m}\right)^{kn}$$
 
-4. **Sizing $m$ for a target false positive rate $p$:**  
-   Plugging $k^*$ back in and solving for $m$ gives the classic sizing formula:
+4. **Probability of a false positive:**  
+   When we query an element that is **not** in the set, a false positive happens only if all $k$ of its hashed positions happen to already be `1`:
 
-   $$m = -\frac{n \ln p}{(\ln 2)^2}$$
+   $$p = \left(1 - \left(1 - \frac{1}{m}\right)^{kn}\right)^k$$
+
+5. **The exponential approximation:**  
+   Using the standard calculus limit $\lim_{m \to \infty} \left(1 - \frac{1}{m}\right)^m = e^{-1}$, we can rewrite the inner power cleanly for large $m$:
+
+   $$\left(1 - \frac{1}{m}\right)^{kn} = \left(\left(1 - \frac{1}{m}\right)^m\right)^{\frac{kn}{m}} \approx \left(e^{-1}\right)^{\frac{kn}{m}} = e^{-\frac{kn}{m}}$$
+
+   Substituting this back gives the standard simplified formula for the false positive rate $p$:
+
+   $$p \approx \left(1 - e^{-kn/m}\right)^k$$
+
+### Part 2: Finding the optimal number of hash functions ($k_{\text{opt}}$)
+
+Now suppose $m$ and $n$ are fixed, and we want to find the value of $k$ that **minimizes** $p \approx \left(1 - e^{-kn/m}\right)^k$.
+
+1. **Logarithmic simplification:**  
+   Since $\ln(x)$ is strictly increasing, minimizing $p$ is identical to minimizing $\ln(p)$, which turns the exponent into a simple product:
+
+   $$\ln(p) = k \ln\left(1 - e^{-kn/m}\right)$$
+
+2. **Differentiate with respect to $k$ (product rule + chain rule):**
+
+   $$\frac{d(\ln p)}{dk} = \ln\left(1 - e^{-kn/m}\right) + k \left(\frac{1}{1 - e^{-kn/m}}\right)\left(\frac{n}{m} e^{-kn/m}\right)$$
+
+3. **Set the derivative equal to `0` to find the local minimum:**
+
+   $$\ln\left(1 - e^{-kn/m}\right) = -\frac{kn}{m} \left(\frac{e^{-kn/m}}{1 - e^{-kn/m}}\right)$$
+
+4. **Solve for $k_{\text{opt}}$:**  
+   Let $x = e^{-kn/m}$, so $-\frac{kn}{m} = \ln(x)$. Substituting $x$ turns the equation into:
+
+   $$(1 - x)\ln(1 - x) = x \ln(x)$$
+
+   By symmetry, this holds when $1 - x = x$, meaning $x = \frac{1}{2}$:
+
+   $$e^{-kn/m} = \frac{1}{2}$$
+
+   Taking the natural log of both sides isolates $k$:
+
+   $$-\frac{kn}{m} = \ln\left(\frac{1}{2}\right) = -\ln 2 \implies k_{\text{opt}} = \frac{m}{n} \ln 2 \approx 0.693 \cdot \frac{m}{n}$$
+
+   Notice what $e^{-kn/m} = \frac{1}{2}$ means physically: at the optimal hash count, **exactly half the bits in the array are `1` and half are `0`**—maximum entropy per bit.
+
+5. **Minimum false positive rate and sizing $m$:**  
+   Plugging $e^{-kn/m} = \frac{1}{2}$ back into $p \approx \left(1 - e^{-kn/m}\right)^k$ gives the minimum achievable false positive rate:
+
+   $$p \approx \left(1 - \frac{1}{2}\right)^{k_{\text{opt}}} = \left(\frac{1}{2}\right)^{k_{\text{opt}}}$$
+
+   Taking $\ln$ of both sides and substituting $k_{\text{opt}} = \frac{m}{n}\ln 2$ lets us solve directly for the required bit array size $m$:
+
+   $$\ln p = -k_{\text{opt}} \ln 2 = -\frac{m}{n}(\ln 2)^2 \implies m = -\frac{n \ln p}{(\ln 2)^2}$$
 
    For a **1% false positive rate** ($p = 0.01$), $-\frac{\ln(0.01)}{(\ln 2)^2} \approx 9.58$ bits per item. Double that to **~14.4 bits per item** and the lie rate drops by $10\times$ to **0.1%**.
 
