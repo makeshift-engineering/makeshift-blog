@@ -301,13 +301,9 @@ A checklist that transfers:
 - **Will other threads touch it?** Insert and delete change only a few pointers around one spot, which makes skip lists friendlier to concurrent designs than rebalancing trees.
 - **Is every microsecond of cache behavior critical?** Then measure against a B-tree before choosing.
 
-## Summary
-
-A skip list is a sorted linked list where a fair coin decides which nodes get express lanes. That one trick turns an `O(n)` walk into an expected `O(log n)` one, with no rebalancing code at all. Search hops right and drops down, insert and delete reuse the same walk and rewire a handful of pointers, and the cost is that the guarantee is probabilistic and the pointers are scattered.
+## Run it yourself
 
 If you want to see the whole thing in one place, the program below is the complete implementation. Run it, change `maxLevel`, and break it.
-
-## Run it yourself
 
 Save this as `main.go` next to a `go.mod` (`go mod init skiplist`) and run `go run .`. There are no dependencies. It was tested with Go 1.22.
 
