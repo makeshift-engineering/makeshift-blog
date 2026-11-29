@@ -1,0 +1,378 @@
+---
+title: "Bloom Filters: Never Wrong About No, Sometimes Lying About Yes"
+description: "How a tiny bit array and a handful of hashes answer set-membership queries without storing a single key. Why 'definitely no' is a guarantee, why 'probably yes' can lie, why you cannot delete, and how to tune the math. Three interactive demos and a complete Go program."
+publishDate: 2026-11-29T12:00:00.000Z
+author: "Souvik Mukherjee"
+authorGithub: "Souvik606"
+category: "deep-dives"
+tags: ["golang", "bloom-filter", "data-structures", "algorithms"]
+draft: false
+interactive: true
+---
+
+import BitArrayDiagram from "./BitArrayDiagram.tsx";
+import DeleteCollisionDiagram from "./DeleteCollisionDiagram.tsx";
+import FalsePositiveLab from "./FalsePositiveLab.tsx";
+import HashPlayground from "./HashPlayground.tsx";
+import LookupRace from "./LookupRace.tsx";
+
+Take a set with a hundred million items in it—usernames, URLs, dictionary words, or whatever else you promised would be "instant." Someone hands you a brand-new item and asks one deceptively innocent question: _"Is this already in the set?"_
+
+You could keep a `map[string]struct{}` of every item in memory, right up until your "quick lookup" quietly invoices you for gigabytes of RAM. Or you could scan a slow list or archive every time, burning CPU and I/O just to confirm that, yes, the item isn't even there. What if you could answer that question in a few nanoseconds using **less than a byte per item**—with one weird catch?
+
+The catch is selective honesty. When it says **"No, definitely not here,"** you can rely on it without a second thought. When it says **"Yes,"** it means **"Probably—you'll have to check for yourself."** It is the only data structure that can look you in the eye and say "maybe" in constant time.
+
+That is a **Bloom filter**. It was invented by Burton Howard Bloom in 1970, and it is one of the most space-efficient tricks in computer science. This post explains how it works, with things you can click. Nothing here depends on any particular database or library.
+
+## TL;DR
+
+- A **Bloom filter** is a compact **bit array** of size $m$ paired with $k$ **hash functions**. It stores _bit fingerprints_, never the actual items.
+- **Add:** hash the item $k$ times, mod each result by $m$, and flip those $k$ bits to `1`.
+- **Query (`MightContain`):** hash the item $k$ times and inspect those $k$ bits.
+  - If **any bit is `0`**, the item was **definitely never added** (zero false negatives).
+  - If **all bits are `1`**, the item is **probably present**—or other items happened to flip those same bits (a **false positive**).
+- **No deletes:** zeroing a bit could wipe out a bit shared by another item and create a false negative.
+- **The trade-off:** huge memory savings (around 10 bits per item for a 1% false-positive rate) in exchange for a small, tunable lie rate and no way to list or delete items.
+
+## Prerequisites
+
+- You know what a hash function and a bit array (or `[]byte` / `[]uint64`) are.
+- The Go snippets are short and dependency-free. If you don't write Go, skip the code and follow the diagrams and interactive labs.
+- To run the complete program at the end, you need Go 1.22 or newer.
+
+## The problem with checking if something is there
+
+Suppose you want to know whether an item belongs to a massive set. Your standard options force an awkward trade-off:
+
+- **Keep a Hash Set in memory:** $O(1)$ lookups and 100% accurate, provided you're comfortable explaining to finance why 100 million 32-byte strings need 3+ GB of RAM.
+- **Search slow storage or scan a list:** Free on memory, except every typo or missing key still gets a full, polite tour of your storage layer before returning nothing.
+
+A Bloom filter asks a sharper question: _What if we throw away the items completely, keep only a few flipped bits per item, and accept a tiny, tunable chance of a false alarm?_
+
+## The trick: flip bits, not values
+
+A Bloom filter starts as an array of $m$ bits, all initialized to `0`. We also pick $k$ independent hash functions: $h_1, h_2, \dots, h_k$, each mapping an item to an index in $0 \dots m-1$.
+
+In Go, the whole structure is just a slice of 64-bit integers (to pack bits tightly) plus two numbers:
+
+```go
+type BloomFilter struct {
+	bits []uint64 // m bits packed into 64-bit words
+	m    uint64   // total number of bits
+	k    uint64   // number of hash functions
+}
+```
+
+When you **add** an item:
+
+1. Run it through all $k$ hash functions to get $k$ array indices.
+2. Set each of those $k$ bits to `1` (if a bit is already `1`, leave it as `1`).
+
+Notice what happened when `"apple"` and `"grape"` were both added below: they happened to collide on index `5`. Neither word is stored anywhere in the array—only their overlapping footprints.
+
+<BitArrayDiagram />
+
+## Why it works (and how it lies)
+
+Querying with `MightContain(key)` runs the exact same $k$ hashes and checks the bits at those positions:
+
+1. **If any of the $k$ bits is `0`:**  
+   It is impossible for the item to have been added! If it had been added, `Add` would have flipped all $k$ of its bits to `1`, and nothing ever flips a `1` back to `0`. So **`false` is a 100% guarantee.**
+2. **If all $k$ bits are `1`:**  
+   The item was _probably_ added. Why only _probably_? Because as more items are inserted, more bits turn to `1`. Eventually, a brand-new item you never inserted can hash to $k$ positions that were **already turned on by other items**.
+
+Play with the 16-bit filter below. Try checking `"apple"` (added), `"mango"` (not added), and then **Add** a few more words until the array fills up and watch an absent word trigger a **false positive**:
+
+<HashPlayground client:visible />
+
+Notice two things while you click:
+
+- **Zero false negatives:** Once `"apple"` flips its bits to `1`, `MightContain("apple")` will _never_ return `false`.
+- **Saturation breeds lies:** When only a few bits are `1`, almost every absent word hits a `0` and gets caught immediately. When most of the bits are `1`, false positives happen constantly.
+
+### The double-hashing shortcut
+
+Nobody wants to maintain seven distinct hash algorithms if they don't have to. Fortunately, Kirsch and Mitzenmacher proved in 2006 that you don't need $k$ independent hashes at all—just **two** ($h_1$ and $h_2$), and you can step forward in multiples of $h_2$:
+
+```go
+pos := (h1 + i*h2) % m // for i = 0, 1, ..., k-1
+```
+
+In Go, using the standard library's `hash/fnv` (with two hash variants), `Add` and `MightContain` become a handful of lines:
+
+```go
+func (bf *BloomFilter) Add(key string) {
+	h1, h2 := hashPair(key)
+	for i := uint64(0); i < bf.k; i++ {
+		idx := (h1 + i*h2) % bf.m
+		bf.bits[idx/64] |= 1 << (idx % 64)
+	}
+}
+
+func (bf *BloomFilter) MightContain(key string) bool {
+	h1, h2 := hashPair(key)
+	for i := uint64(0); i < bf.k; i++ {
+		idx := (h1 + i*h2) % bf.m
+		if bf.bits[idx/64]&(1<<(idx%64)) == 0 {
+			return false // definitely not present
+		}
+	}
+	return true // probably present
+}
+```
+
+## Why you can't just delete
+
+Eventually someone asks: _"Why not just flip those $k$ bits back to `0` to delete an item?"_
+
+Because bits are shared. Look back at our first diagram: `"apple"` set `[1, 5, 9]`, and `"grape"` set `[3, 5, 11]`. Zeroing index `5` to remove `"apple"` also quietly revokes `"grape"`'s membership.
+
+<DeleteCollisionDiagram />
+
+Suddenly `MightContain("grape")` checks index `5`, sees a `0`, and insists `"grape"` was never there—breaking the one guarantee a Bloom filter actually made.
+
+If you truly need deletions, you have two common options:
+
+- **Counting Bloom Filter:** Replace each 1-bit slot with a small counter (typically 4 bits). `Add` increments the $k$ counters; `Delete` decrements them. You trade 4× more memory for safe deletions.
+- **Rebuild periodically:** Keep an immutable filter for a batch of data and build a fresh filter from scratch whenever enough items have been removed.
+
+## Tuning the filter: bits, hashes, and the lie rate
+
+A Bloom filter has three knobs:
+
+- $m$: total bits in the array
+- $n$: number of items inserted
+- $k$: number of hash functions
+
+Picking $k$ is a balancing act. Set $k$ too small ($k = 1$) and a single lucky collision causes a false positive. Set $k$ too large and every `Add` flips so many bits to `1` that the filter eventually agrees with everything you ask it.
+
+Move the sliders below and watch the U-shaped curve find its sweet spot at $k^*$:
+
+<FalsePositiveLab client:visible />
+
+Notice how forgiving the numbers are: with just **10 bits per item** ($m/n = 10$) and $k = 7$ hashes, the false positive rate drops to roughly **0.8%**—meaning 99.2% of absent items are rejected immediately using barely over 1 byte per item.
+
+## Putting it to work: guarding expensive lookups
+
+Because a Bloom filter never gives a false negative, it shines as a **fast gatekeeper** in front of any slow or expensive lookup—whether that means scanning partitioned files, checking a remote cache, validating URLs against a blocklist, or avoiding duplicate work in a web crawler.
+
+Imagine a workload where 80% of lookups are for keys that aren't even there. Put a tiny Bloom filter in front of your slow storage, hit **Burst 20 Queries**, and watch how much wasted work gets stopped at the gate:
+
+<LookupRace client:visible />
+
+Even when the filter occasionally lies and lets a rare amber false positive slip through, it still shields slow storage from almost every wasted miss.
+
+## The math behind the false positive rate
+
+For the math enthusiasts among us, we won't disappoint—here is the full derivation. If you'd rather size a Bloom filter with math than guesswork, it only takes a bit of basic probability and one calculus limit. Let $m$ be the number of bits in the array, $k$ the number of hash functions, and $n$ the number of inserted elements.
+
+### Part 1: Deriving the false positive probability
+
+1. **Probability one hash write misses a specific bit:**  
+   Assuming uniform hashing across all $m$ slots, a single hash function picks a specific bit with probability $\frac{1}{m}$, so the probability it does **not** set that bit to `1` is:
+
+   $$1 - \frac{1}{m}$$
+
+2. **Probability a bit is still `0` after all insertions:**  
+   Each of the $n$ elements runs through $k$ hash functions, giving $kn$ independent bit writes in total. The probability that a specific bit is still `0` after inserting all $n$ elements is:
+
+   $$\left(1 - \frac{1}{m}\right)^{kn}$$
+
+3. **Probability a bit is `1`:**  
+   Conversely, the probability that a specific bit has been flipped to `1` at least once is the complement:
+
+   $$1 - \left(1 - \frac{1}{m}\right)^{kn}$$
+
+4. **Probability of a false positive:**  
+   When we query an element that is **not** in the set, a false positive happens only if all $k$ of its hashed positions happen to already be `1`:
+
+   $$p = \left(1 - \left(1 - \frac{1}{m}\right)^{kn}\right)^k$$
+
+5. **The exponential approximation:**  
+   Using the standard calculus limit $\lim_{m \to \infty} \left(1 - \frac{1}{m}\right)^m = e^{-1}$, we can rewrite the inner power cleanly for large $m$:
+
+   $$\left(1 - \frac{1}{m}\right)^{kn} = \left(\left(1 - \frac{1}{m}\right)^m\right)^{\frac{kn}{m}} \approx \left(e^{-1}\right)^{\frac{kn}{m}} = e^{-\frac{kn}{m}}$$
+
+   Substituting this back gives the standard simplified formula for the false positive rate $p$:
+
+   $$p \approx \left(1 - e^{-kn/m}\right)^k$$
+
+### Part 2: Finding the optimal number of hash functions ($k_{\text{opt}}$)
+
+Now suppose $m$ and $n$ are fixed, and we want to find the value of $k$ that **minimizes** $p \approx \left(1 - e^{-kn/m}\right)^k$.
+
+1. **Logarithmic simplification:**  
+   Since $\ln(x)$ is strictly increasing, minimizing $p$ is identical to minimizing $\ln(p)$, which turns the exponent into a simple product:
+
+   $$\ln(p) = k \ln\left(1 - e^{-kn/m}\right)$$
+
+2. **Differentiate with respect to $k$ (product rule + chain rule):**
+
+   $$\frac{d(\ln p)}{dk} = \ln\left(1 - e^{-kn/m}\right) + k \left(\frac{1}{1 - e^{-kn/m}}\right)\left(\frac{n}{m} e^{-kn/m}\right)$$
+
+3. **Set the derivative equal to `0` to find the local minimum:**
+
+   $$\ln\left(1 - e^{-kn/m}\right) = -\frac{kn}{m} \left(\frac{e^{-kn/m}}{1 - e^{-kn/m}}\right)$$
+
+4. **Solve for $k_{\text{opt}}$:**  
+   Let $x = e^{-kn/m}$, so $-\frac{kn}{m} = \ln(x)$. Substituting $x$ turns the equation into:
+
+   $$(1 - x)\ln(1 - x) = x \ln(x)$$
+
+   By symmetry, this holds when $1 - x = x$, meaning $x = \frac{1}{2}$:
+
+   $$e^{-kn/m} = \frac{1}{2}$$
+
+   Taking the natural log of both sides isolates $k$:
+
+   $$-\frac{kn}{m} = \ln\left(\frac{1}{2}\right) = -\ln 2 \implies k_{\text{opt}} = \frac{m}{n} \ln 2 \approx 0.693 \cdot \frac{m}{n}$$
+
+   Notice what $e^{-kn/m} = \frac{1}{2}$ means physically: at the optimal hash count, **exactly half the bits in the array are `1` and half are `0`**—maximum entropy per bit.
+
+5. **Minimum false positive rate and sizing $m$:**  
+   Plugging $e^{-kn/m} = \frac{1}{2}$ back into $p \approx \left(1 - e^{-kn/m}\right)^k$ gives the minimum achievable false positive rate:
+
+   $$p \approx \left(1 - \frac{1}{2}\right)^{k_{\text{opt}}} = \left(\frac{1}{2}\right)^{k_{\text{opt}}}$$
+
+   Taking $\ln$ of both sides and substituting $k_{\text{opt}} = \frac{m}{n}\ln 2$ lets us solve directly for the required bit array size $m$:
+
+   $$\ln p = -k_{\text{opt}} \ln 2 = -\frac{m}{n}(\ln 2)^2 \implies m = -\frac{n \ln p}{(\ln 2)^2}$$
+
+   For a **1% false positive rate** ($p = 0.01$), $-\frac{\ln(0.01)}{(\ln 2)^2} \approx 9.58$ bits per item. Double that to **~14.4 bits per item** and the lie rate drops by $10\times$ to **0.1%**.
+
+## Costs, trade-offs, and variants
+
+### Costs and trade-offs
+
+- **One-way certainty:** Zero false negatives is a hard guarantee, while false positives are a tunable dial ($m$ and $k$). If a false positive is merely an extra lookup, a Bloom filter is ideal; if a false positive is catastrophic, you still need an exact check behind it.
+- **CPU cache misses per lookup:** A standard Bloom filter jumps to $k$ scattered positions across a big bit array—meaning up to $k$ cache misses on large filters. (**Blocked Bloom Filters** fix this by confining all $k$ probes for a key to a single 64-byte CPU cache line, trading a tiny bump in false positives for much faster memory access.)
+- **Fixed capacity (no easy resize):** Because the filter throws away the actual items, you cannot rehash and grow it when it fills up. If you size it for $n = 10{,}000$ and stuff $50{,}000$ items into it, the bit array saturates and the false-positive rate climbs toward 100%.
+- **No iteration or key recovery:** You cannot list the items inside, count exact cardinality, or recover keys. (You *can*, however, take the bitwise `OR` of two identically sized filters to get their union.)
+
+### Common variants
+
+- **Counting Bloom Filter (adds `Delete`):** Replaces each 1-bit slot with a small counter—usually 4 bits (`0` to `15`). `Add` increments the $k$ counters and `Delete` decrements them, so removing one item doesn't erase another's shared slot. The catch is $4\times$ the memory overhead (plus clamping counters at `15` so they don't wrap around).
+- **Scalable Bloom Filter (handles unknown $n$):** Chains a sequence of progressively larger filters as each one reaches capacity, tightening each new filter's error budget ($p, p \cdot r, p \cdot r^2, \dots$) so the combined false-positive rate stays bounded.
+- **Cuckoo Filter (compact + deletable):** Stores short $f$-bit fingerprints in a cuckoo hash table instead of setting $k$ bits. It supports `Delete`, requires only two bucket lookups per query, and often beats Bloom filters on space when targeting low false-positive rates ($< 3\%$)—at the cost of slower or occasionally failing inserts near full load.
+- **Xor Filter (static & ultra-compact):** Built in one batch over a fixed set of keys. It doesn't support `Add` or `Delete` afterward, but it packs fingerprints down near the theoretical minimum (~1.23× lower bound) and checks membership in just three lookups.
+
+## Summary
+
+A Bloom filter trades certainty in one direction for massive memory savings. Hash every inserted item $k$ times and flip those bits to `1`: if a later query hits even a single `0`, the item is guaranteed absent; if all $k$ bits are `1`, it is probably there. You give up deletions and accept a small, tunable lie rate—and in return, you can guard millions of items in a sliver of RAM.
+
+## Run it yourself
+
+Save this as `main.go` next to a `go.mod` (`go mod init bloomfilter`) and run `go run .`. It uses only the Go standard library (`hash/fnv`, `math`, `fmt`) and was tested with Go 1.22.
+
+```go
+package main
+
+import (
+	"fmt"
+	"hash/fnv"
+	"math"
+)
+
+type BloomFilter struct {
+	bits []uint64
+	m    uint64
+	k    uint64
+}
+
+// NewSized creates a Bloom filter sized for n items at target false-positive rate p.
+func NewSized(n int, p float64) *BloomFilter {
+	mFloat := -float64(n) * math.Log(p) / (math.Ln2 * math.Ln2)
+	m := uint64(math.Ceil(mFloat))
+	if m < 64 {
+		m = 64
+	}
+	k := uint64(math.Round((float64(m) / float64(n)) * math.Ln2))
+	if k < 1 {
+		k = 1
+	}
+	return &BloomFilter{
+		bits: make([]uint64, (m+63)/64),
+		m:    m,
+		k:    k,
+	}
+}
+
+// hashPair derives two 64-bit hashes via FNV-1a for Kirsch-Mitzenmacher double hashing.
+func hashPair(key string) (uint64, uint64) {
+	h1 := fnv.New64a()
+	_, _ = h1.Write([]byte(key))
+	sum1 := h1.Sum64()
+
+	h2 := fnv.New64()
+	_, _ = h2.Write([]byte(key))
+	sum2 := h2.Sum64() | 1 // keep odd so it steps cleanly around m
+	return sum1, sum2
+}
+
+func (bf *BloomFilter) Add(key string) {
+	h1, h2 := hashPair(key)
+	for i := uint64(0); i < bf.k; i++ {
+		idx := (h1 + i*h2) % bf.m
+		bf.bits[idx/64] |= 1 << (idx % 64)
+	}
+}
+
+func (bf *BloomFilter) MightContain(key string) bool {
+	h1, h2 := hashPair(key)
+	for i := uint64(0); i < bf.k; i++ {
+		idx := (h1 + i*h2) % bf.m
+		if bf.bits[idx/64]&(1<<(idx%64)) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func main() {
+	const n = 10000
+	const targetP = 0.01
+
+	bf := NewSized(n, targetP)
+	fmt.Printf("Sized for n=%d, target p=%.2f%% -> m=%d bits (%.1f KB), k=%d hashes\n",
+		n, targetP*100, bf.m, float64(bf.m)/8/1024, bf.k)
+
+	for i := 0; i < n; i++ {
+		bf.Add(fmt.Sprintf("item:%d", i))
+	}
+
+	// Verify 0 false negatives
+	missed := 0
+	for i := 0; i < n; i++ {
+		if !bf.MightContain(fmt.Sprintf("item:%d", i)) {
+			missed++
+		}
+	}
+
+	// Measure empirical false positives on 10,000 absent items
+	falsePos := 0
+	for i := n; i < 2*n; i++ {
+		if bf.MightContain(fmt.Sprintf("item:%d", i)) {
+			falsePos++
+		}
+	}
+
+	fmt.Printf("False negatives: %d\n", missed)
+	fmt.Printf("False positives: %d / %d (%.2f%%)\n",
+		falsePos, n, float64(falsePos)/float64(n)*100)
+}
+```
+
+Example output:
+
+```text
+Sized for n=10000, target p=1.00% -> m=95851 bits (11.7 KB), k=7 hashes
+False negatives: 0
+False positives: 103 / 10000 (1.03%)
+```
+
+10,000 items guarded in **11.7 KB** of RAM, with **0** missed items and an empirical lie rate right on the **1%** target.
+
+## Sources
+
+- Burton H. Bloom, [Space/Time Trade-offs in Hash Coding with Allowable Errors](https://dl.acm.org/doi/10.1145/362686.362692), Communications of the ACM, volume 13, issue 7, July 1970, pages 422 to 426.
+- Adam Kirsch and Michael Mitzenmacher, [Less Hashing, Same Performance: Building a Better Bloom Filter](https://www.eecs.harvard.edu/~michaelm/postscripts/tr-02-05.pdf), Random Structures & Algorithms, 2006.
