@@ -16,11 +16,11 @@ import FalsePositiveLab from "./FalsePositiveLab.tsx";
 import HashPlayground from "./HashPlayground.tsx";
 import LookupRace from "./LookupRace.tsx";
 
-Take a set with a hundred million items in it—usernames, URLs, dictionary words, whatever you like. Someone hands you a brand-new item and asks one simple question: _"Is this already in the set?"_
+Take a set with a hundred million items in it—usernames, URLs, dictionary words, or whatever else you promised would be "instant." Someone hands you a brand-new item and asks one deceptively innocent question: _"Is this already in the set?"_
 
-You could keep a `map[string]struct{}` of every item in memory, and your "quick lookup" suddenly eats gigabytes of RAM. Or you could search a slow list or archive every time, burning CPU or I/O just to find out the item isn't even there. What if you could answer that question in a few nanoseconds using **less than a byte per item**—with one weird catch?
+You could keep a `map[string]struct{}` of every item in memory, right up until your "quick lookup" quietly invoices you for gigabytes of RAM. Or you could scan a slow list or archive every time, burning CPU and I/O just to confirm that, yes, the item isn't even there. What if you could answer that question in a few nanoseconds using **less than a byte per item**—with one weird catch?
 
-The catch is honesty. This structure never forgets an item you added, so when it says **"No, definitely not here,"** you can trust it completely. When it says **"Yes,"** it actually means **"Probably—you should go verify."**
+The catch is selective honesty. When it says **"No, definitely not here,"** you can rely on it without a second thought. When it says **"Yes,"** it means **"Probably—you'll have to check for yourself."** It is the only data structure that can look you in the eye and say "maybe" in constant time.
 
 That is a **Bloom filter**. It was invented by Burton Howard Bloom in 1970, and it is one of the most space-efficient tricks in computer science. This post explains how it works, with things you can click. Nothing here depends on any particular database or library.
 
@@ -44,8 +44,8 @@ That is a **Bloom filter**. It was invented by Burton Howard Bloom in 1970, and 
 
 Suppose you want to know whether an item belongs to a massive set. Your standard options force an awkward trade-off:
 
-- **Keep a Hash Set in memory:** $O(1)$ lookups and 100% accurate, but you have to store every single item in RAM. For 100 million 32-byte strings, that is easily 3+ GB of memory before hash-table overhead.
-- **Search slow storage or scan a list:** Zero extra RAM cost, but every lookup for a _non-existent_ item still pays the full search cost just to come back empty-handed.
+- **Keep a Hash Set in memory:** $O(1)$ lookups and 100% accurate, provided you're comfortable explaining to finance why 100 million 32-byte strings need 3+ GB of RAM.
+- **Search slow storage or scan a list:** Free on memory, except every typo or missing key still gets a full, polite tour of your storage layer before returning nothing.
 
 A Bloom filter asks a sharper question: _What if we throw away the items completely, keep only a few flipped bits per item, and accept a tiny, tunable chance of a false alarm?_
 
@@ -92,7 +92,7 @@ Notice two things while you click:
 
 ### The double-hashing shortcut
 
-Writing $k$ completely different hash functions sounds painful. Fortunately, Kirsch and Mitzenmacher proved in 2006 that you don't need $k$ independent hash algorithms at all. You only need **two** hashes ($h_1$ and $h_2$), and you can generate all $k$ positions with:
+Nobody wants to maintain seven distinct hash algorithms if they don't have to. Fortunately, Kirsch and Mitzenmacher proved in 2006 that you don't need $k$ independent hashes at all—just **two** ($h_1$ and $h_2$), and you can step forward in multiples of $h_2$:
 
 ```go
 pos := (h1 + i*h2) % m // for i = 0, 1, ..., k-1
@@ -123,13 +123,13 @@ func (bf *BloomFilter) MightContain(key string) bool {
 
 ## Why you can't just delete
 
-At some point everyone asks: _"Why not just flip the $k$ bits back to `0` to delete an item?"_
+Eventually someone asks: _"Why not just flip those $k$ bits back to `0` to delete an item?"_
 
-Because bits are shared. Look back at our first diagram: `"apple"` set `[1, 5, 9]`, and `"grape"` set `[3, 5, 11]`. If we naively delete `"apple"` by zeroing bits `1`, `5`, and `9`, we just blew a hole in `"grape"`'s footprint at index `5`.
+Because bits are shared. Look back at our first diagram: `"apple"` set `[1, 5, 9]`, and `"grape"` set `[3, 5, 11]`. Zeroing index `5` to remove `"apple"` also quietly revokes `"grape"`'s membership.
 
 <DeleteCollisionDiagram />
 
-Now `MightContain("grape")` sees a `0` at index `5` and confidently reports **`false`**—even though `"grape"` is still in the set. That breaks the single sacred promise of a Bloom filter: **never produce a false negative**.
+Suddenly `MightContain("grape")` checks index `5`, sees a `0`, and insists `"grape"` was never there—breaking the one guarantee a Bloom filter actually made.
 
 If you truly need deletions, you have two common options:
 
@@ -144,7 +144,7 @@ A Bloom filter has three knobs:
 - $n$: number of items inserted
 - $k$: number of hash functions
 
-Picking $k$ is a balancing act. If $k$ is **too small** (say $k = 1$), two items only need to collide once to cause a false positive. If $k$ is **too large**, every `Add` sprays `1`s all over the bit array, saturating it too quickly and driving the lie rate right back up.
+Picking $k$ is a balancing act. Set $k$ too small ($k = 1$) and a single lucky collision causes a false positive. Set $k$ too large and every `Add` flips so many bits to `1` that the filter eventually agrees with everything you ask it.
 
 Move the sliders below and watch the U-shaped curve find its sweet spot at $k^*$:
 
@@ -156,15 +156,15 @@ Notice how forgiving the numbers are: with just **10 bits per item** ($m/n = 10$
 
 Because a Bloom filter never gives a false negative, it shines as a **fast gatekeeper** in front of any slow or expensive lookup—whether that means scanning partitioned files, checking a remote cache, validating URLs against a blocklist, or avoiding duplicate work in a web crawler.
 
-Imagine your data is split across 8 partitions, and scanning a partition is expensive. Put a tiny Bloom filter in front of each one, and watch how many wasted scans disappear:
+Imagine a workload where 80% of lookups are for keys that aren't even there. Put a tiny Bloom filter in front of your slow storage, hit **Burst 20 Queries**, and watch how much wasted work gets stopped at the gate:
 
 <LookupRace client:visible />
 
-Even when a Bloom filter occasionally lies and triggers **1 unnecessary scan**, it still saves you from the other 7.
+Even when the filter occasionally lies and lets a rare amber false positive slip through, it still shields slow storage from almost every wasted miss.
 
 ## The math behind the false positive rate
 
-If you want to size a Bloom filter for a real workload instead of guessing, the math is surprisingly clean. Let $m$ be the number of bits in the array, $k$ the number of hash functions, and $n$ the number of inserted elements.
+For the math enthusiasts among us, we won't disappoint—here is the full derivation. If you'd rather size a Bloom filter with math than guesswork, it only takes a bit of basic probability and one calculus limit. Let $m$ be the number of bits in the array, $k$ the number of hash functions, and $n$ the number of inserted elements.
 
 ### Part 1: Deriving the false positive probability
 
@@ -242,10 +242,19 @@ Now suppose $m$ and $n$ are fixed, and we want to find the value of $k$ that **m
 
 ## Costs, trade-offs, and variants
 
-- **Zero false negatives, tunable false positives:** You control the exact memory-vs-accuracy dial via $m$ and $k$.
-- **Fixed capacity:** If you insert far more than your planned $n$ items, the array saturates and the false positive rate climbs. (**Scalable Bloom Filters** solve this by chaining larger filters as each fills up.)
-- **No iteration or key recovery:** You cannot list what's inside a Bloom filter—there are no items in it, only bits.
-- **No deletions (in the classic version):** Use **Counting Bloom Filters** if you need `Delete`, or **Cuckoo Filters** / **Xor Filters** when you want deletions or even tighter space bounds at low false-positive rates.
+### Costs and trade-offs
+
+- **One-way certainty:** Zero false negatives is a hard guarantee, while false positives are a tunable dial ($m$ and $k$). If a false positive is merely an extra lookup, a Bloom filter is ideal; if a false positive is catastrophic, you still need an exact check behind it.
+- **CPU cache misses per lookup:** A standard Bloom filter jumps to $k$ scattered positions across a big bit array—meaning up to $k$ cache misses on large filters. (**Blocked Bloom Filters** fix this by confining all $k$ probes for a key to a single 64-byte CPU cache line, trading a tiny bump in false positives for much faster memory access.)
+- **Fixed capacity (no easy resize):** Because the filter throws away the actual items, you cannot rehash and grow it when it fills up. If you size it for $n = 10{,}000$ and stuff $50{,}000$ items into it, the bit array saturates and the false-positive rate climbs toward 100%.
+- **No iteration or key recovery:** You cannot list the items inside, count exact cardinality, or recover keys. (You *can*, however, take the bitwise `OR` of two identically sized filters to get their union.)
+
+### Common variants
+
+- **Counting Bloom Filter (adds `Delete`):** Replaces each 1-bit slot with a small counter—usually 4 bits (`0` to `15`). `Add` increments the $k$ counters and `Delete` decrements them, so removing one item doesn't erase another's shared slot. The catch is $4\times$ the memory overhead (plus clamping counters at `15` so they don't wrap around).
+- **Scalable Bloom Filter (handles unknown $n$):** Chains a sequence of progressively larger filters as each one reaches capacity, tightening each new filter's error budget ($p, p \cdot r, p \cdot r^2, \dots$) so the combined false-positive rate stays bounded.
+- **Cuckoo Filter (compact + deletable):** Stores short $f$-bit fingerprints in a cuckoo hash table instead of setting $k$ bits. It supports `Delete`, requires only two bucket lookups per query, and often beats Bloom filters on space when targeting low false-positive rates ($< 3\%$)—at the cost of slower or occasionally failing inserts near full load.
+- **Xor Filter (static & ultra-compact):** Built in one batch over a fixed set of keys. It doesn't support `Add` or `Delete` afterward, but it packs fingerprints down near the theoretical minimum (~1.23× lower bound) and checks membership in just three lookups.
 
 ## Summary
 
